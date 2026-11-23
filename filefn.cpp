@@ -516,7 +516,7 @@ bool DelDir(const std::wstring &Name)
 }
 
 
-#if defined(_WIN_ALL) && !defined(SFX_MODULE)
+#if defined(_WIN_ALL) && !defined(SFX_MODULE) && !defined(RARDLL)
 bool RecycleFile(std::wstring &Name)
 {
   Name.push_back(L'\0'); // SHFileOperation expects the name to end with \0\0.
