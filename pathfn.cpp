@@ -1,11 +1,11 @@
 #include "rar.hpp"
 
-wchar* PointToName(const wchar *Path)
+const wchar* PointToName(const wchar *Path)
 {
   for (int I=(int)wcslen(Path)-1;I>=0;I--)
     if (IsPathDiv(Path[I]))
       return (wchar*)&Path[I+1];
-  return (wchar*)((*Path!=0 && IsDriveDiv(Path[1])) ? Path+2:Path);
+  return *Path!=0 && IsDriveDiv(Path[1]) ? Path+2:Path;
 }
 
 
@@ -126,7 +126,7 @@ void SetSFXExt(std::wstring &SFXName)
 
 
 // 'Ext' is an extension with the leading dot, like L".rar".
-wchar *GetExt(const wchar *Name)
+const wchar *GetExt(const wchar *Name)
 {
   return Name==NULL ? NULL:wcsrchr(PointToName(Name),'.');
 }
@@ -281,9 +281,15 @@ bool GetAppDataPath(std::wstring &Path,bool Create)
 #if defined(_WIN_ALL)
 bool SHGetPathStrFromIDList(PCIDLIST_ABSOLUTE pidl,std::wstring &Path)
 {
-  std::vector<wchar> Buf(MAX_PATH);
-  bool Success=SHGetPathFromIDList(pidl,Buf.data())!=FALSE;
-  Path=Buf.data();
+  // Allocate size enough for both SHGetPathFromIDList and its *Ex version.
+  std::vector<wchar> Buf(Max(MAXPATHSIZE,MAX_PATH));
+#if _WIN32_WINNT >= _WIN32_WINNT_VISTA // Vista+.
+  bool Success=SHGetPathFromIDListEx(pidl,Buf.data(),(DWORD)Buf.size(),0)!=FALSE;
+#else
+  bool Success=SHGetPathFromIDList(pidl,Buf.data())!=FALSE; // XP, limited to 260 chars.
+#endif
+  if (Success)
+    Path=Buf.data();
   return Success;
 }
 #endif
@@ -306,8 +312,8 @@ void GetRarDataPath(std::wstring &Path,bool Create)
       std::vector<wchar> PathBuf(DataSize/sizeof(wchar));
       RegQueryValueEx(hKey,L"AppData",0,NULL,(BYTE *)PathBuf.data(),&DataSize);
       Path=PathBuf.data();
-      RegCloseKey(hKey);
     }
+    RegCloseKey(hKey);
   }
 
   if (Path.empty() || !FileExist(Path))
@@ -1121,29 +1127,34 @@ void ConvertToPrecomposed(std::wstring &Name)
 }
 
 
+// Prevent users to accidentally create files, which they might fail to open
+// in their favorite apps or even fail to delete in a file manager.
 void MakeNameCompatible(std::wstring &Name)
 {
   // Remove trailing spaces and dots in file name and in dir names in path.
-  for (int I=0;I<(int)Name.size();I++)
-    if (I+1==Name.size() || IsPathDiv(Name[I+1]))
-      while (I>=0 && (Name[I]=='.' || Name[I]==' '))
+  for (size_t I=0;I<Name.size();I++)
+    if ((Name[I]=='.' || Name[I]==' ') && (I+1==Name.size() || IsPathDiv(Name[I+1])))
+    {
+      // 2024.05.01: Permit several legitimate "dot before separator" cases
+      // including exotic d:.\path1 and d:..\path1 requested by a user.
+      // Leading dots are possible here if specified by user
+      // in the destination path.
+      bool Remove=true;
+      if (Name[I]=='.')
       {
-        if (Name[I]=='.')
-        {
-          // 2024.05.01: Permit ./path1, path1/./path2, ../path1,
-          // path1/../path2 and exotic Win32 d:.\path1, d:..\path1 paths
-          // requested by user. Leading dots are possible here if specified
-          // by user in the destination path.
-          if (I==0 || IsPathDiv(Name[I-1]) || I==2 && IsDriveLetter(Name))
-            break;
-          if (I>=1 && Name[I-1]=='.' && (I==1 || IsPathDiv(Name[I-2]) ||
-              I==3 && IsDriveLetter(Name)))
-            break;
-        }
+        // Permit ./path1, path1/./path2 and d:.\path1.
+        if (I==0 || IsPathDiv(Name[I-1]) || I==2 && IsDriveLetter(Name))
+          Remove=false;
 
-        Name[I]='_';
-        break;
+        // Permit ../path1, path1/../path2 and d:..\path1.
+        if (I>=1 && Name[I-1]=='.' && (I==1 || IsPathDiv(Name[I-2]) ||
+            I==3 && IsDriveLetter(Name)))
+          Remove=false;
       }
+
+      if (Remove)
+        Name[I]='_';
+    }
 
   // Rename reserved device names, such as aux.txt to _aux.txt.
   // We check them in path components too, where they are also prohibited.
@@ -1192,7 +1203,7 @@ std::wstring GetModuleFileStr()
 {
   HMODULE hModule=nullptr;
   
-  std::vector<wchar> Path(256);
+  std::vector<wchar> Path(MAX_PATH);
   while (Path.size()<=MAXPATHSIZE)
   {
     if (GetModuleFileName(hModule,Path.data(),(DWORD)Path.size())<Path.size())
