@@ -8,11 +8,11 @@
   #define _WIN_A64STR   L"ARM64"
   #define _WIN_X86STR   L"x86"
 
-  #ifdef _M_X64
+  #if defined(_M_X64) || defined(__x86_64__)
     #define _WIN_64
     #define _WIN_X64
     #define _WIN_ARSTR _WIN_X64STR
-  #elif defined(_M_ARM64)
+  #elif defined(_M_ARM64) || defined(__aarch64__)
     #define _WIN_64
     #define _WIN_ARM64
     #define _WIN_ARSTR _WIN_A64STR

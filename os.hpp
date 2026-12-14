@@ -83,12 +83,12 @@
 #include <intrin.h>
 
 // Use SSE only for x64, not ARM Windows.
-#if defined(_M_X64)
+#ifdef _WIN_X64
   #define USE_SSE
   #define SSE_ALIGNMENT 16
 #endif
 
-#ifdef _M_ARM64
+#ifdef _WIN_ARM64
 #include <arm_neon.h>
 
 #define USE_NEON
